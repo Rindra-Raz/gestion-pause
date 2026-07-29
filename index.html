@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Suivi Temps Réel des Pauses</title>
+  <title>Suivi Temps Réel des Pauses YAS AE</title>
   <!-- Tailwind CSS -->
   <script src="https://cdn.tailwindcss.com"></script>
   <!-- Firebase App & Database SDKs -->
@@ -34,13 +34,13 @@
         <h2 class="text-lg font-semibold text-slate-700">Espace Agent - Pointage</h2>
         <!-- Alerte visuelle de quota -->
         <span id="quota-alert" class="text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600">
-          Quota pauses : <span id="count-pause-inline">0</span>/3
+          Quota pauses simultanées : <span id="count-pause-inline">0</span>/3
         </span>
       </div>
 
-      <div class="grid grid-cols-1 md:grid-cols-4 gap-4">
+      <div class="grid grid-cols-1 md:grid-cols-5 gap-3">
         <!-- Liste déroulante complète des agents -->
-        <select id="agentSelect" onchange="afficherInfoAgentSelected()" class="border p-2 rounded-lg w-full focus:ring-2 focus:ring-blue-500 outline-none bg-white">
+        <select id="agentSelect" onchange="afficherInfoAgentSelected()" class="border p-2 rounded-lg w-full focus:ring-2 focus:ring-blue-500 outline-none bg-white md:col-span-1">
           <option value="">-- Sélectionner votre nom --</option>
           <option value="ANDRIAMAHAZO Malala Cathy">ANDRIAMAHAZO Malala Cathy</option>
           <option value="ANDRIAMANGA Andraina Manoa">ANDRIAMANGA Andraina Manoa</option>
@@ -112,14 +112,18 @@
           <option value="TSIKIMPAMONJENA Robson Mahandry Rota">TSIKIMPAMONJENA Robson Mahandry Rota</option>
         </select>
         
-        <button onclick="changerStatut('En ligne', 0)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium p-2 rounded-lg transition">
+        <button onclick="changerStatut('En ligne', 0)" class="bg-emerald-600 hover:bg-emerald-700 text-white font-medium p-2 rounded-lg text-sm transition">
           🟢 En Ligne / Prêt
         </button>
-        <button id="btn-pause-cafe" onclick="changerStatut('Pause Café', 15)" class="bg-amber-500 hover:bg-amber-600 text-white font-medium p-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed">
-          ☕ Pause Café (15 min)
+        <button id="btn-pause-cafe" onclick="changerStatut('Pause Café', 15)" class="bg-amber-500 hover:bg-amber-600 text-white font-medium p-2 rounded-lg text-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
+          ☕ Pause  (15 min)
         </button>
-        <button id="btn-pause-dejeuner" onclick="changerStatut('Pause Déjeuner', 60)" class="bg-orange-600 hover:bg-orange-700 text-white font-medium p-2 rounded-lg transition disabled:opacity-40 disabled:cursor-not-allowed">
-          🍽️ Pause Déjeuner (<span id="txt-duree-dejeuner">60</span> min)
+        <!-- NOUVEAU BOUTON PAUSE TOILETTE -->
+        <button id="btn-pause-toilette" onclick="changerStatut('Pause Toilette', 15)" class="bg-indigo-600 hover:bg-indigo-700 text-white font-medium p-2 rounded-lg text-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
+          🚽 Toilette (15 min) <span id="txt-count-toilette" class="text-xs bg-indigo-800 px-1.5 py-0.5 rounded ml-1">[0/5]</span>
+        </button>
+        <button id="btn-pause-dejeuner" onclick="changerStatut('Pause Déjeuner', 60)" class="bg-orange-600 hover:bg-orange-700 text-white font-medium p-2 rounded-lg text-sm transition disabled:opacity-40 disabled:cursor-not-allowed">
+          🍽️ Déjeuner (<span id="txt-duree-dejeuner">60</span> min)
         </button>
       </div>
       
@@ -156,10 +160,10 @@
       </div>
     </section>
 
-    <!-- NOUVELLE SECTION : Historique des Pauses Café 15 min -->
+    <!-- HISTORIQUE DES PAUSES CAFÉ -->
     <section class="bg-white p-6 rounded-xl shadow-md space-y-4">
       <div class="flex justify-between items-center">
-        <h2 class="text-lg font-semibold text-slate-700">☕ Historique des Pauses Café 15 min effectuées</h2>
+        <h2 class="text-lg font-semibold text-slate-700">☕ Historique des Pauses  15 min effectuées</h2>
         <button onclick="effacerHistoriqueProrie()" class="text-xs bg-slate-100 hover:bg-slate-200 text-slate-600 px-2 py-1 rounded border">
           Réinitialiser la journée (Vigie)
         </button>
@@ -188,9 +192,10 @@
     // PARAMÈTRES VIGIE
     const CODE_VIGIE = "1234";
     const MAX_PAUSES_SIMULTANEES = 3;
+    const MAX_PAUSES_TOILETTE = 5;
 
     // CONFIGURATION FIREBASE
-const firebaseConfig = {
+  const firebaseConfig = {
   apiKey: "AIzaSyDtNHt0rt7x3QDCVi3mcqZaa-DA0uWzECc",
   authDomain: "gestion-pauses-67153.firebaseapp.com",
   databaseURL: "https://gestion-pauses-67153-default-rtdb.firebaseio.com",
@@ -205,6 +210,7 @@ const firebaseConfig = {
     const db = firebase.database();
     const agentsRef = db.ref("agents");
     const histoCafeRef = db.ref("historique_cafe");
+    const statsToiletteRef = db.ref("stats_toilette");
 
     // Bip d'alerte audio
     function jouerBipAlerte() {
@@ -227,21 +233,26 @@ const firebaseConfig = {
       mettreAJourChronos();
     }, 1000);
 
-    // Quand l'agent sélectionne son nom, on adapte la durée de son déjeuner
+    // Mettre à jour l'interface lors de la sélection d'un agent
     function afficherInfoAgentSelected() {
       const name = document.getElementById('agentSelect').value;
       const infoBox = document.getElementById('info-deduction');
       const txtDejeuner = document.getElementById('txt-duree-dejeuner');
+      const txtToilette = document.getElementById('txt-count-toilette');
+      const btnToilette = document.getElementById('btn-pause-toilette');
 
       if (!name) {
         infoBox.classList.add('hidden');
         txtDejeuner.innerText = "60";
+        txtToilette.innerText = "[0/5]";
+        btnToilette.disabled = false;
         return;
       }
 
       const agentKey = name.toLowerCase().replace(/[^a-z0-9]/g, '_');
+      
+      // 1. Vérifier le retard pause café
       const histo = historiqueCafeData[agentKey];
-
       if (histo && histo.retardMinutes > 0) {
         const nouvelleDureeDejeuner = Math.max(0, 60 - histo.retardMinutes);
         txtDejeuner.innerText = nouvelleDureeDejeuner;
@@ -250,6 +261,16 @@ const firebaseConfig = {
       } else {
         txtDejeuner.innerText = "60";
         infoBox.classList.add('hidden');
+      }
+
+      // 2. Vérifier le nombre de pauses toilette prises
+      const countToilette = (statsToiletteData[agentKey] && statsToiletteData[agentKey].count) ? statsToiletteData[agentKey].count : 0;
+      txtToilette.innerText = `[${countToilette}/${MAX_PAUSES_TOILETTE}]`;
+
+      if (countToilette >= MAX_PAUSES_TOILETTE) {
+        btnToilette.disabled = true;
+      } else {
+        btnToilette.disabled = false;
       }
     }
 
@@ -265,13 +286,27 @@ const firebaseConfig = {
       const currentAgent = agentsData[agentKey];
       const countPauseActuel = Object.values(agentsData).filter(a => a.statut !== 'En ligne').length;
 
-      // Quota
+      // Quota global plateau
       if (statut !== 'En ligne' && (!currentAgent || currentAgent.statut === 'En ligne') && countPauseActuel >= MAX_PAUSES_SIMULTANEES) {
         alert("Impossible de partir en pause : quota maximum de " + MAX_PAUSES_SIMULTANEES + " agents atteint.");
         return;
       }
 
-      // Calcul de la durée autorisée pour le déjeuner en tenant compte d'un retard éventuel sur la pause café
+      // VÉRIFICATION LIMITE PAUSE TOILETTE (5 FOIS MAX)
+      if (statut === 'Pause Toilette') {
+        const countToilette = (statsToiletteData[agentKey] && statsToiletteData[agentKey].count) ? statsToiletteData[agentKey].count : 0;
+        if (countToilette >= MAX_PAUSES_TOILETTE) {
+          alert(`Désolé ${name}, vous avez déjà utilisé vos ${MAX_PAUSES_TOILETTE} pauses toilette autorisées aujourd'hui.`);
+          return;
+        }
+        // Incrémenter le compteur de pauses toilette
+        statsToiletteRef.child(agentKey).set({
+          nom: name,
+          count: countToilette + 1
+        });
+      }
+
+      // Calcul de la durée autorisée pour le déjeuner
       let dureeMaxFinale = dureeMaxReference;
       if (statut === 'Pause Déjeuner') {
         const histo = historiqueCafeData[agentKey];
@@ -301,18 +336,23 @@ const firebaseConfig = {
       });
     }
 
-    // ÉCOUTEUR FIREBASE - AGENTS EN TEMPS RÉEL
+    // ÉCOUTEURS FIREBASE
     let agentsData = {};
     agentsRef.on('value', (snapshot) => {
       agentsData = snapshot.val() || {};
       afficherAgents();
     });
 
-    // ÉCOUTEUR FIREBASE - HISTORIQUE PAUSE CAFÉ
     let historiqueCafeData = {};
     histoCafeRef.on('value', (snapshot) => {
       historiqueCafeData = snapshot.val() || {};
       afficherHistoriqueCafe();
+      afficherInfoAgentSelected();
+    });
+
+    let statsToiletteData = {};
+    statsToiletteRef.on('value', (snapshot) => {
+      statsToiletteData = snapshot.val() || {};
       afficherInfoAgentSelected();
     });
 
@@ -360,23 +400,25 @@ const firebaseConfig = {
       document.getElementById('count-pause-inline').innerText = countPause;
 
       const btnCafé = document.getElementById('btn-pause-cafe');
+      const btnToilette = document.getElementById('btn-pause-toilette');
       const btnDéjeuner = document.getElementById('btn-pause-dejeuner');
       const quotaAlert = document.getElementById('quota-alert');
 
       if (countPause >= MAX_PAUSES_SIMULTANEES) {
         btnCafé.disabled = true;
+        btnToilette.disabled = true;
         btnDéjeuner.disabled = true;
         quotaAlert.className = "text-xs font-bold px-3 py-1 rounded-full bg-red-100 text-red-700 animate-pulse";
       } else {
         btnCafé.disabled = false;
         btnDéjeuner.disabled = false;
         quotaAlert.className = "text-xs font-bold px-3 py-1 rounded-full bg-slate-100 text-slate-600";
+        afficherInfoAgentSelected(); // Réactive ou désactive Toilette selon le quota de l'agent
       }
 
       mettreAJourChronos();
     }
 
-    // Affichage de la table d'historique
     function afficherHistoriqueCafe() {
       const tbody = document.getElementById('historique-table-body');
       tbody.innerHTML = '';
@@ -407,7 +449,6 @@ const firebaseConfig = {
       });
     }
 
-    // Mise à jour des chronomètres et des alarmes
     function mettreAJourChronos() {
       const maintenant = Date.now();
       let auMoinsUnDepassement = false;
@@ -463,9 +504,10 @@ const firebaseConfig = {
     }
 
     function effacerHistoriqueProrie() {
-      const saisie = prompt("Accès Vigie requis.\nSaisir le mot de passe pour réinitialiser l'historique des pauses :");
+      const saisie = prompt("Accès Vigie requis.\nSaisir le mot de passe pour réinitialiser la journée :");
       if (saisie === CODE_VIGIE) {
         histoCafeRef.remove();
+        statsToiletteRef.remove();
       } else if (saisie !== null) {
         alert("Mot de passe incorrect.");
       }
